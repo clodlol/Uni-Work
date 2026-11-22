@@ -67,10 +67,20 @@ struct Incident
         return !(*this == other);
     }
 
-    void print() const
-    {
-        cout << incidentID << "(S" << severity << ") ";
-    }
+    void print() const { cout << incidentID << "(S" << effectiveSeverity() << ")"; }
+};
+
+struct IncidentPtr
+{
+    Incident *p;
+
+    IncidentPtr() : p(nullptr) {}
+    IncidentPtr(Incident *ptr) : p(ptr) {}
+
+    bool operator>(const IncidentPtr &o) const { return *p > *o.p; }
+    bool operator<(const IncidentPtr &o) const { return *o.p > *p; }
+    bool operator==(const IncidentPtr &o) const { return p == o.p; }
+    bool operator!=(const IncidentPtr &o) const { return p != o.p; }
 };
 
 struct Unit
@@ -108,6 +118,8 @@ struct Unit
     {
         return !(*this == other);
     }
+
+    void print() const { cout << "Unit " << unitID << " (free at " << freeAt << ")"; }
 };
 
 template <typename T>
@@ -214,16 +226,23 @@ struct MaxHeap
         siftUp(count - 1);
     }
 
-    void remove()
+    void removeAt(int i)
     {
-        if (count == 0)
+        if (i < 0 || i >= count)
             return;
-        count--;
-        arr[0] = arr[count];
-        placed(0);
 
-        siftDown(0);
+        removed(arr[i]);
+        count--;
+        if (i == count)
+            return;
+
+        arr[i] = arr[count];
+        placed(i);
+        siftUp(i);
+        siftDown(i);
     }
+
+    void remove() { removeAt(0); }
 
     virtual bool exists(const T &obj) const
     {
@@ -241,25 +260,42 @@ struct MaxHeap
     bool empty() const { return count == 0; }
 };
 
-struct IncidentHeap : MaxHeap<Incident>
+struct IncidentHeap : MaxHeap<IncidentPtr>
 {
     int slot[1000];
 
-    IncidentHeap(int cap) : MaxHeap<Incident>(cap), slot{-1} {}
+    IncidentHeap(int cap) : MaxHeap<IncidentPtr>(cap)
+    {
+        for (int i = 0; i < 1000; ++i)
+            slot[i] = -1;
+    }
     void placed(int i) override
     {
-        arr[i].heapIndex = i;
-        slot[arr[i].incidentID] = arr[i].heapIndex;
+        Incident &inc = *(arr[i].p);
+        inc.heapIndex = i;
+        slot[inc.incidentID] = inc.heapIndex;
     }
-    void removed(Incident &x) override
+    void removed(IncidentPtr &x) override
     {
-        x.heapIndex = -1;
-        slot[x.incidentID] = -1;
+        Incident &inc = *(x.p);
+        inc.heapIndex = -1;
+        slot[inc.incidentID] = -1;
     }
 
-    bool exists(const Incident &obj) const override
+    bool exists(const IncidentPtr &obj) const override
     {
-        return slot[obj.incidentID] != -1;
+        Incident &inc = *(obj.p);
+        return slot[inc.incidentID] != -1;
+    }
+
+    void print() const
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            cout << " ";
+            arr[i].p->print();
+        }
+        cout << endl;
     }
 };
 
@@ -277,18 +313,206 @@ struct UnitHeap : MaxHeap<Unit>
 
         return false;
     }
+
+    void print() const
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            cout << " ";
+            arr[i].print();
+        }
+        cout << endl;
+    }
+};
+
+template <typename T>
+struct MinHeap
+{
+    int capacity;
+    int count;
+    T *arr;
+
+    MinHeap(int cap) : capacity(cap), count(0), arr(new T[cap]) {}
+    virtual ~MinHeap() { delete[] arr; }
+    MinHeap(const MinHeap &other) : capacity(other.capacity), count(other.count), arr(new T[other.capacity])
+    {
+        for (int i = 0; i < count; ++i)
+            arr[i] = other.arr[i];
+    }
+    MinHeap &operator=(const MinHeap &other)
+    {
+        if (this == &other)
+            return *this;
+
+        delete[] arr;
+        count = other.count;
+        capacity = other.capacity;
+        arr = new T[capacity];
+        for (int i = 0; i < other.count; ++i)
+            arr[i] = other.arr[i];
+
+        return *this;
+    }
+
+    virtual void placed(int i) {}
+    virtual void removed(T &x) {}
+
+    void siftUp(int idx)
+    {
+        int child = idx;
+        int parent = (child - 1) / 2;
+
+        while (child > parent)
+        {
+            if (arr[child] < arr[parent])
+            {
+                swap(arr[child], arr[parent]);
+                placed(child);
+                placed(parent);
+            }
+            else
+                break;
+
+            child = parent;
+            parent = (parent - 1) / 2;
+        }
+    }
+
+    void siftDown(int idx)
+    {
+        int parent = idx;
+        while (parent < count)
+        {
+            int leftChild = parent * 2 + 1;
+            int rightChild = parent * 2 + 2;
+
+            if (leftChild >= count)
+                break;
+
+            if (rightChild >= count)
+            {
+                if (arr[leftChild] < arr[parent])
+                {
+                    swap(arr[parent], arr[leftChild]);
+                    placed(parent);
+                    placed(leftChild);
+                    parent = leftChild;
+                    break;
+                }
+                else
+                    break;
+            }
+
+            int minChild = arr[rightChild] < arr[leftChild] ? rightChild : leftChild;
+            if (arr[minChild] < arr[parent])
+            {
+                swap(arr[parent], arr[minChild]);
+                placed(parent);
+                placed(minChild);
+            }
+            else
+                break;
+
+            parent = minChild;
+        }
+    }
+
+    void insert(const T &d)
+    {
+        if (count + 1 > capacity)
+            return;
+
+        arr[count] = d;
+        placed(count);
+        count++;
+
+        siftUp(count - 1);
+    }
+
+    void removeAt(int i)
+    {
+        if (i < 0 || i >= count)
+            return;
+
+        removed(arr[i]);
+        count--;
+        if (i == count)
+            return;
+
+        arr[i] = arr[count];
+        placed(i);
+        siftUp(i);
+        siftDown(i);
+    }
+
+    void remove() { removeAt(0); }
+
+    virtual bool exists(const T &obj) const
+    {
+        for (int i = 0; i < count; ++i)
+            if (arr[i] == obj)
+                return true;
+
+        return false;
+    }
+
+    bool full() const { return count == capacity; }
+
+    const T &top() const { return arr[0]; }
+
+    bool empty() const { return count == 0; }
+};
+
+struct ShedHeap : MinHeap<IncidentPtr>
+{
+    int slot[1000];
+
+    ShedHeap(int cap) : MinHeap<IncidentPtr>(cap)
+    {
+        for (int i = 0; i < 1000; ++i)
+            slot[i] = -1;
+    }
+    void placed(int i) override
+    {
+        (*arr[i].p).shedIndex = i;
+        slot[(*arr[i].p).incidentID] = i;
+    }
+    void removed(IncidentPtr &x) override
+    {
+        (*x.p).shedIndex = -1;
+        slot[(*x.p).incidentID] = -1;
+    }
+
+    bool exists(const IncidentPtr &obj) const override
+    {
+        return slot[(*obj.p).incidentID] != -1;
+    }
+
+    void print() const
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            cout << " ";
+            arr[i].p->print();
+        }
+        cout << endl;
+    }
 };
 
 class ControlRoom
 {
     IncidentHeap dispatchHeap;
     UnitHeap unitHeap;
+    ShedHeap shedHeap;
+
+    bool used[1000];
+    int dispatchedCount = 0, missedCount = 0, shedCount = 0, cancelledCount = 0, rejectedCount = 0;
 
     void printHeapArray() const
     {
         cout << "Heap array: ";
         for (int i = 0; i < dispatchHeap.count; ++i)
-            dispatchHeap.arr[i].print();
+            (*dispatchHeap.arr[i].p).print();
         cout << "\n";
     }
 
@@ -302,27 +526,35 @@ class ControlRoom
             int currentBound = min(left + size, dispatchHeap.count);
             while (left < currentBound)
             {
-                dispatchHeap.arr[left].print();
+                (*dispatchHeap.arr[left].p).print();
                 left++;
             }
             cout << "\n";
         }
     }
 
+    void printDetail(const Incident &i) const
+    {
+        cout << i.incidentID << " (S" << i.effectiveSeverity() << ", due " << i.dueTime << ")";
+    }
+
 public:
-    ControlRoom(int maxIncidents, int maxUnits) : dispatchHeap(maxIncidents), unitHeap(maxUnits) {}
+    ControlRoom(int maxIncidents, int maxUnits) : dispatchHeap(maxIncidents), unitHeap(maxUnits), shedHeap(maxIncidents), used{false} {}
+    ~ControlRoom()
+    {
+        for (int i = 0; i < dispatchHeap.count; ++i)
+            delete dispatchHeap.arr[i].p;
+    }
 
     void reportIncident(int incidentID, int severity, int arrivalTime, int dueTime, int travel)
     {
-        Incident inc = Incident(incidentID, severity, arrivalTime, dueTime, travel);
-
         if (incidentID < 1 || incidentID > 999)
         {
             cout << "ERROR [InvalidIncident]: ID " << incidentID
                  << " is out of range (must be 1 to 999)." << endl;
             return;
         }
-        if (dispatchHeap.exists(inc))
+        if (used[incidentID])
         {
             cout << "ERROR [InvalidIncident]: ID " << incidentID
                  << " is already used." << endl;
@@ -354,7 +586,33 @@ public:
             return;
         }
 
-        dispatchHeap.insert(inc);
+        Incident *n = new Incident(incidentID, severity, arrivalTime, dueTime, travel);
+
+        if (dispatchHeap.full())
+        {
+            Incident *w = shedHeap.top().p;
+            if (!(*n > *w))
+            {
+                cout << "ERROR [BoardFull]: Incident " << incidentID
+                     << " (S" << n->effectiveSeverity() << ") is less urgent than the least urgent waiting incident "
+                     << w->incidentID << " (S" << w->effectiveSeverity() << "); not accepted." << endl;
+                rejectedCount++;
+                delete n;
+                return;
+            }
+
+            cout << "Board full: Incident " << w->incidentID
+                 << " (S" << w->effectiveSeverity() << ") shed to make room. ";
+            dispatchHeap.removeAt(w->heapIndex);
+            shedHeap.removeAt(w->shedIndex);
+            delete w;
+            shedCount++;
+        }
+
+        used[incidentID] = true;
+        dispatchHeap.insert(IncidentPtr(n));
+        shedHeap.insert(IncidentPtr(n));
+        cout << "Incident " << incidentID << " accepted." << endl;
     }
 
     void printHeap() const
@@ -365,24 +623,23 @@ public:
 
     void addUnit(int unitID, int freeAt)
     {
-        Unit unit = Unit(unitID, freeAt);
-
         if (unitID <= 0)
         {
-            cout << "ERROR [InvalidUnit]: Unit ID " << unitID
-                 << " is not positive." << endl;
+            cout << "ERROR [InvalidUnit]: Unit ID must be positive." << endl;
             return;
         }
+
+        Unit unit(unitID, freeAt);
+
         if (unitHeap.exists(unit))
         {
-            cout << "ERROR [InvalidUnit]: Unit " << unitID
-                 << " already exists." << endl;
+            cout << "ERROR [InvalidUnit]: Unit " << unitID << " already exists." << endl;
             return;
         }
         if (freeAt < 0)
         {
             cout << "ERROR [InvalidUnit]: Unit " << unitID
-                 << " has negative free time " << freeAt << "." << endl;
+                 << " has free-at time " << freeAt << " (must be 0 or more)." << endl;
             return;
         }
         if (unitHeap.full())
@@ -393,28 +650,45 @@ public:
         }
 
         unitHeap.insert(unit);
+        cout << "Unit " << unitID << " added (free at " << freeAt << ")." << endl;
     }
 
     void dispatch(int now)
     {
-        Incident t = dispatchHeap.top();
+        if (dispatchHeap.empty())
+        {
+            cout << "ERROR [NoIncident]: The board is empty; nothing to dispatch." << endl;
+            return;
+        }
+        if (unitHeap.empty())
+        {
+            cout << "ERROR [NoUnit]: No ambulance units available." << endl;
+            return;
+        }
+
+        Incident *tp = dispatchHeap.top().p;
+        Incident t = *tp;
         Unit u = unitHeap.top();
         int start = max(now, u.freeAt);
         int eta = start + t.travel;
 
+        shedHeap.removeAt(tp->shedIndex);
+        dispatchHeap.removeAt(0);
+        delete tp;
+
         if (eta > t.dueTime)
         {
-            dispatchHeap.remove();
+            missedCount++;
             cout << "ERROR [DeadlineMissed]: Incident " << t.incidentID
                  << " cannot be reached by due time " << t.dueTime
                  << " (best ETA " << eta << " by Unit " << u.unitID << ")." << endl;
             return;
         }
 
-        dispatchHeap.remove();
         unitHeap.remove();
         u.freeAt = start + 2 * t.travel;
         unitHeap.insert(u);
+        dispatchedCount++;
         cout << "Dispatched: Unit " << u.unitID << " -> Incident " << t.incidentID
              << " (ETA " << eta << ", due " << t.dueTime << ")." << endl;
     }
@@ -428,7 +702,7 @@ public:
             return;
         }
 
-        Incident &inc = dispatchHeap.arr[dispatchHeap.slot[incidentId]];
+        Incident &inc = *dispatchHeap.arr[dispatchHeap.slot[incidentId]].p;
         if (inc.effectiveSeverity() == 5)
         {
             cout << "ERROR [AlreadyCritical]: Incident " << incidentId
@@ -439,6 +713,7 @@ public:
         inc.escalations++;
         int newSev = inc.effectiveSeverity();
         dispatchHeap.siftUp(inc.heapIndex);
+        shedHeap.siftDown(inc.shedIndex);
         cout << "Incident " << incidentId << " escalated to severity " << newSev << "." << endl;
     }
 
@@ -451,44 +726,182 @@ public:
             return;
         }
 
-        int incIdx = dispatchHeap.slot[incidentId];
+        Incident *n = dispatchHeap.arr[dispatchHeap.slot[incidentId]].p;
+        dispatchHeap.removeAt(n->heapIndex);
+        shedHeap.removeAt(n->shedIndex);
+        delete n;
 
-        dispatchHeap.slot[incidentId] = -1; // Not in heap anymore
+        cancelledCount++;
         cout << "Incident " << incidentId << " cancelled." << endl;
-
-        if (incIdx == dispatchHeap.count - 1)
-        {
-            dispatchHeap.count--;
-            return;
-        }
-
-        dispatchHeap.arr[incIdx] = dispatchHeap.arr[dispatchHeap.count - 1];
-        dispatchHeap.placed(incIdx);
-        dispatchHeap.count--;
-        dispatchHeap.siftDown(incIdx);
-        dispatchHeap.siftUp(incIdx);
     }
 
     void ageAll(int now)
     {
-        for (int i = 0; i < dispatchHeap.count; ++i)
+        int ids[1000];
+        int sevs[1000];
+        int escalated = 0;
+
+        for (int i = 1; i < 1000; ++i)
         {
-            int target = min((now - dispatchHeap.arr[i].arrivalTime / 30), 5 - dispatchHeap.arr[i].severity);
-            if (target > dispatchHeap.arr[i].escalations)
-                dispatchHeap.arr[i].escalations = target;
+            if (dispatchHeap.slot[i] == -1)
+                continue;
+
+            Incident &inc = *dispatchHeap.arr[dispatchHeap.slot[i]].p;
+
+            int target = min((now - inc.arrivalTime) / 30, 5 - inc.severity);
+            if (target > inc.escalations)
+            {
+                inc.escalations = target;
+                ids[escalated] = i;
+                sevs[escalated] = inc.effectiveSeverity(); // save before the sift
+                escalated++;
+                shedHeap.siftDown(inc.shedIndex);
+                dispatchHeap.siftUp(inc.heapIndex);
+            }
         }
+
+        cout << "Aged to time " << now << ": " << escalated << " incident(s) escalated";
+        if (escalated > 0)
+        {
+            cout << " (";
+            for (int k = 0; k < escalated; ++k)
+            {
+                if (k > 0)
+                    cout << ", ";
+                cout << ids[k] << " -> S" << sevs[k];
+            }
+            cout << ")";
+        }
+        cout << "." << endl;
+    }
+
+    void showStatus() const
+    {
+        cout << "===== STATUS =====\n";
+
+        cout << "Board (" << dispatchHeap.count << "/" << dispatchHeap.capacity << "):";
+        if (dispatchHeap.empty())
+            cout << " empty";
+        else
+            for (int i = 0; i < dispatchHeap.count; ++i)
+            {
+                cout << " ";
+                dispatchHeap.arr[i].p->print();
+            }
+        cout << "\n";
+
+        cout << "Most urgent: ";
+        if (dispatchHeap.empty())
+            cout << "none";
+        else
+            printDetail(*dispatchHeap.top().p);
+        cout << " | Least urgent: ";
+        if (shedHeap.empty())
+            cout << "none";
+        else
+            printDetail(*shedHeap.top().p);
+        cout << "\n";
+
+        cout << "Units (earliest free first): ";
+        if (unitHeap.empty())
+            cout << "none";
+        else
+        {
+            UnitHeap temp(unitHeap);
+            bool first = true;
+            while (!temp.empty())
+            {
+                if (!first)
+                    cout << ", ";
+                first = false;
+                temp.top().print();
+                temp.remove();
+            }
+        }
+        cout << "\n";
+
+        cout << "Dispatched: " << dispatchedCount << " | Missed: " << missedCount
+             << " | Shed: " << shedCount << " | Cancelled: " << cancelledCount
+             << " | Rejected: " << rejectedCount << endl;
     }
 };
 
 int main()
 {
-    ControlRoom obj(10, 10);
-    obj.reportIncident(1, 5, 101, 1001, 100);
-    obj.reportIncident(2, 5, 101, 1001, 100);
-    obj.reportIncident(3, 5, 101, 1001, 100);
-    obj.reportIncident(4, 5, 101, 1001, 100);
-    obj.reportIncident(5, 5, 101, 1001, 100);
-    obj.reportIncident(6, 5, 101, 1001, 100);
-    obj.printHeap();
+    ControlRoom room(5, 5);
+    room.reportIncident(101, 3, 0, 40, 8);
+    room.reportIncident(102, 5, 5, 25, 8);
+    room.reportIncident(103, 3, 10, 30, 6);
+    room.reportIncident(104, 3, 12, 30, 9);
+    room.reportIncident(105, 1, 15, 90, 20);
+    room.reportIncident(106, 7, 20, 50, 5);
+    room.reportIncident(102, 2, 20, 50, 5);
+    room.reportIncident(107, 2, 20, 20, 5);
+    room.printHeap();
+
+    room.addUnit(1, 0);
+    room.addUnit(2, 18);
+    room.addUnit(1, 5);
+    room.addUnit(0, 5);
+    room.addUnit(3, -4);
+    room.dispatch(15);
+    room.dispatch(20);
+    room.dispatch(24);
+    room.dispatch(24);
+    room.showStatus();
+
+    // Part C: escalate and aging
+    ControlRoom r2(5, 5);
+    r2.reportIncident(101, 3, 0, 40, 8);
+    r2.reportIncident(102, 5, 5, 25, 8);
+    r2.reportIncident(103, 3, 10, 30, 6);
+    r2.reportIncident(104, 3, 12, 30, 9);
+    r2.reportIncident(105, 1, 15, 90, 20);
+    r2.escalate(101);
+    r2.printHeap();
+    r2.escalate(102);
+    r2.escalate(999);
+
+    ControlRoom r3(5, 5);
+    r3.reportIncident(101, 3, 0, 40, 8);
+    r3.reportIncident(102, 5, 5, 25, 8);
+    r3.reportIncident(103, 3, 10, 30, 6);
+    r3.reportIncident(104, 3, 12, 30, 9);
+    r3.reportIncident(105, 1, 15, 90, 20);
+    r3.ageAll(40);
+    r3.printHeap();
+
+    // Part C: cancel
+    ControlRoom r4(10, 5);
+    r4.reportIncident(201, 3, 0, 10, 5);
+    r4.reportIncident(202, 3, 0, 30, 5);
+    r4.reportIncident(203, 3, 0, 20, 5);
+    r4.reportIncident(204, 3, 0, 40, 5);
+    r4.reportIncident(205, 3, 0, 50, 5);
+    r4.reportIncident(206, 3, 0, 25, 5);
+    r4.reportIncident(207, 3, 0, 22, 5);
+    r4.printHeap();
+    r4.cancel(204);
+    r4.printHeap();
+    r4.cancel(201);
+    r4.printHeap();
+    r4.cancel(555);
+
+    // Part D and E
+    ControlRoom r5(3, 5);
+    r5.reportIncident(301, 3, 0, 50, 5);
+    r5.reportIncident(302, 2, 2, 60, 5);
+    r5.reportIncident(303, 4, 4, 40, 5);
+    r5.reportIncident(304, 5, 6, 30, 5);
+    r5.reportIncident(305, 1, 8, 90, 5);
+    r5.reportIncident(306, 3, 10, 45, 5);
+    r5.printHeap();
+    r5.showStatus();
+
+    ControlRoom r6(5, 5);
+    r6.dispatch(5);
+    r6.reportIncident(401, 3, 0, 40, 5);
+    r6.dispatch(5);
+
     return 0;
 }
